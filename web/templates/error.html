@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>{{.PageTitle}}</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <main class="page error-page">
+    <header class="topbar">
+      <a class="brand" href="/">
+        <span class="brand-mark">DD</span>
+        <span class="brand-copy">
+          <strong>{{.AppName}}</strong>
+          <small>{{.Tagline}}</small>
+        </span>
+      </a>
+      <div class="topbar-meta">
+        <span class="topbar-pill">v{{.VersionLabel}}</span>
+      </div>
+    </header>
+
+    <section class="panel error-shell">
+      <p class="eyebrow">Status {{.StatusCode}}</p>
+      <h1>This request could not be completed.</h1>
+      <p class="lede">{{.Message}}</p>
+      <div class="hero-actions">
+        <a class="button" href="/">Back to DockDrop</a>
+        {{if .PrimaryURL}}
+        <a class="button subtle" href="{{.PrimaryURL}}">Open primary URL</a>
+        {{end}}
+      </div>
+    </section>
+
+    <footer class="footer">
+      <div>
+        <strong>{{.AppName}}</strong>
+        <p>{{.Tagline}}</p>
+      </div>
+      <div class="footer-meta">
+        <span>{{.BuildLabel}}</span>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>

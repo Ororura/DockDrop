@@ -28,7 +28,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	buildInfo := platform.CurrentBuildInfo()
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
 	accessURLs, primaryURL, err := platform.DiscoverAccessURLs(cfg.Host, cfg.Port)
 	if err != nil {
@@ -51,6 +52,8 @@ func main() {
 		qr.NewService(),
 		accessURLs,
 		primaryURL,
+		cfg.RootDir,
+		buildInfo,
 		cfg.ShareTTL,
 		cfg.Password != "",
 		cfg.Username,
@@ -65,7 +68,12 @@ func main() {
 		httpserver.Middleware(auth.BasicAuth(cfg.Username, cfg.Password)),
 	)
 
-	logger.Info("server_starting",
+	logger.Info("starting application",
+		slog.String("app", platform.AppName),
+		slog.String("tagline", platform.Tagline),
+		slog.String("version", buildInfo.VersionLabel()),
+		slog.String("commit", buildInfo.ShortCommit()),
+		slog.String("built", buildInfo.BuildDate),
 		slog.String("root", cfg.RootDir),
 		slog.String("listen", server.Addr),
 		slog.Bool("local_only", cfg.LocalOnly),
@@ -73,8 +81,9 @@ func main() {
 		slog.Duration("share_ttl", cfg.ShareTTL),
 	)
 	for _, accessURL := range accessURLs {
-		logger.Info("access_url", slog.String("url", accessURL))
+		logger.Info("access url", slog.String("url", accessURL))
 	}
+	logger.Info("open the main URL in a browser and scan the QR code from the homepage for phone access")
 
 	go func() {
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -87,7 +96,7 @@ func main() {
 	defer stop()
 	<-ctx.Done()
 
-	logger.Info("server_stopping")
+	logger.Info("stopping application", slog.String("app", platform.AppName))
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -96,5 +105,5 @@ func main() {
 		os.Exit(1)
 	}
 
-	logger.Info("server_stopped")
+	logger.Info("application stopped", slog.String("app", platform.AppName))
 }

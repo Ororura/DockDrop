@@ -22,6 +22,7 @@ go.work.sum
 
 # Environment files
 .env
+.DS_Store
 
 # Typical Editor/IDE files
 .idea/

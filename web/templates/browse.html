@@ -3,37 +3,66 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>share-qr</title>
+  <meta name="theme-color" content="#101827">
+  <title>{{.PageTitle}}</title>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
+  <div id="activity" class="activity" hidden>
+    <span class="spinner" aria-hidden="true"></span>
+    <span id="activity-label">Working...</span>
+  </div>
+
   <main class="page">
+    <header class="topbar">
+      <a class="brand" href="/">
+        <span class="brand-mark">DD</span>
+        <span class="brand-copy">
+          <strong>{{.AppName}}</strong>
+          <small>{{.Tagline}}</small>
+        </span>
+      </a>
+      <div class="topbar-meta">
+        <span class="topbar-pill">Serving {{.RootPath}}</span>
+        <span class="topbar-pill">v{{.VersionLabel}}</span>
+      </div>
+    </header>
+
     <section class="hero panel">
       <div class="hero-copy">
-        <p class="eyebrow">Local File Share</p>
-        <h1>Browse, upload, and share over Wi-Fi.</h1>
-        <p class="lede">Serving <code>{{displayPath .Directory.Path}}</code> with expiring share links, drag-and-drop uploads, and a phone-friendly UI.</p>
-        <div class="meta-list">
-          <span class="pill">Share TTL: {{.ShareTTL}}</span>
-          {{if .LocalOnly}}<span class="pill success">Local network only</span>{{end}}
-          {{if .AuthEnabled}}<span class="pill">Basic auth: {{.Username}}</span>{{end}}
+        <p class="eyebrow">Local file sharing for macOS</p>
+        <h1>Open a folder on your Mac and share it beautifully over Wi-Fi.</h1>
+        <p class="lede">Browse <code>{{.CurrentPathLabel}}</code>, upload with drag-and-drop, create folders, generate expiring links, and hand off files without leaving your local network.</p>
+        <div class="hero-actions">
+          <a class="button" href="#browser">Browse files</a>
+          {{if .ShowZip}}
+          <a class="button subtle" href="/zip?path={{urlquery .CurrentPath}}">Download current folder as ZIP</a>
+          {{end}}
+        </div>
+        <div class="hero-metrics">
+          <article class="metric-card">
+            <strong>{{.Stats.Total}}</strong>
+            <span>items in view</span>
+          </article>
+          <article class="metric-card">
+            <strong>{{.Stats.Folders}}</strong>
+            <span>folders</span>
+          </article>
+          <article class="metric-card">
+            <strong>{{.Stats.Files}}</strong>
+            <span>files</span>
+          </article>
         </div>
       </div>
-      <div class="hero-qr">
-        {{if .AccessQR}}
-        <img src="{{.AccessQR}}" alt="QR code for server access">
-        {{end}}
-        <p class="qr-caption">Scan to open the main UI on your phone.</p>
-      </div>
-    </section>
-
-    <section class="panel urls">
-      <h2>Access URLs</h2>
-      <ul class="url-list">
-        {{range .AccessURLs}}
-        <li><a href="{{.}}">{{.}}</a></li>
-        {{end}}
-      </ul>
+      <aside class="hero-side">
+        <div class="phone-card">
+          {{if .AccessQR}}
+          <img src="{{.AccessQR}}" alt="QR code for main access URL">
+          {{end}}
+          <p class="phone-title">Scan to open on your phone</p>
+          <p class="qr-caption">Best on the same Wi-Fi network. The homepage shows every usable address for this Mac.</p>
+        </div>
+      </aside>
     </section>
 
     {{if .Message}}
@@ -43,76 +72,160 @@
     <section class="flash error">{{.Error}}</section>
     {{end}}
 
-    {{if .Share}}
-    <section class="panel share-panel">
-      <div>
-        <h2>Share Link Ready</h2>
-        <p class="share-url"><a href="{{.Share.URL}}">{{.Share.URL}}</a></p>
-        <p class="muted">Expires {{formatTime .Share.ExpiresAt}}. {{if .Share.IsDirectory}}Shared folders download as ZIP archives.{{else}}Shared files download directly.{{end}}</p>
-        <button class="button" type="button" data-copy="{{.Share.URL}}">Copy link</button>
-      </div>
-      {{if .Share.QRData}}
-      <img class="share-qr" src="{{.Share.QRData}}" alt="QR code for share link">
-      {{end}}
-    </section>
-    {{end}}
+    <section class="feature-grid">
+      <article class="panel card">
+        <div class="card-head">
+          <div>
+            <p class="section-label">Access</p>
+            <h2>Reach this share from nearby devices</h2>
+          </div>
+          {{if .PrimaryURL}}
+          <button class="button subtle" type="button" data-copy="{{.PrimaryURL}}">Copy primary URL</button>
+          {{end}}
+        </div>
+        <div class="meta-list">
+          {{if .LocalOnly}}<span class="pill success">Local network only</span>{{else}}<span class="pill">Remote access allowed</span>{{end}}
+          {{if .AuthEnabled}}<span class="pill">Basic auth enabled for {{.Username}}</span>{{else}}<span class="pill">Open access inside allowed network</span>{{end}}
+          <span class="pill">Share links expire after {{.ShareTTL}}</span>
+        </div>
+        <ul class="url-list">
+          {{range .AccessURLs}}
+          <li class="url-item {{if .IsPrimary}}is-primary{{end}}">
+            <span class="url-meta">{{if .IsPrimary}}Primary{{else}}Alternate{{end}}</span>
+            <a href="{{.URL}}">{{.Label}}</a>
+          </li>
+          {{end}}
+        </ul>
+      </article>
 
-    <section class="toolbar">
-      <div class="breadcrumbs">
-        {{range $index, $crumb := .Breadcrumbs}}
-        {{if $index}}<span>/</span>{{end}}
-        <a href="/?path={{urlquery $crumb.Path}}">{{$crumb.Name}}</a>
+      <article class="panel card share-card">
+        {{if .Share}}
+        <div class="card-head">
+          <div>
+            <p class="section-label">Sharing</p>
+            <h2>Expiring link ready</h2>
+          </div>
+          <button class="button" type="button" data-copy="{{.Share.URL}}">Copy link</button>
+        </div>
+        <p class="share-url"><a href="{{.Share.URL}}">{{.Share.URL}}</a></p>
+        <p class="muted">Expires {{formatTime .Share.ExpiresAt}}. {{if .Share.IsDirectory}}Folders are shared as ZIP downloads.{{else}}Files download directly.{{end}}</p>
+        {{if .Share.QRData}}
+        <img class="share-qr" src="{{.Share.QRData}}" alt="QR code for share link">
+        {{end}}
+        {{else}}
+        <div class="card-head">
+          <div>
+            <p class="section-label">Private by design</p>
+            <h2>Fast handoff without a cloud account</h2>
+          </div>
+        </div>
+        <p class="muted">DockDrop serves files directly from your Mac, keeps uploads streamed to disk, and avoids exposing anything outside the configured root folder.</p>
+        <div class="bullet-list">
+          <span>Directory traversal blocked</span>
+          <span>Local-only mode available</span>
+          <span>Optional Basic Auth</span>
+        </div>
+        {{end}}
+      </article>
+    </section>
+
+    <section class="toolbar panel">
+      <div class="toolbar-copy">
+        <p class="section-label">Current folder</p>
+        <div class="breadcrumbs">
+          {{range $index, $crumb := .Breadcrumbs}}
+          {{if $index}}<span>/</span>{{end}}
+          <a href="/?path={{urlquery $crumb.Path}}">{{$crumb.Name}}</a>
+          {{end}}
+        </div>
+      </div>
+      <div class="toolbar-actions">
+        <span class="toolbar-note">Showing {{.Stats.Total}} items in {{.CurrentPathLabel}}</span>
+        {{if .ShowZip}}
+        <a class="button subtle" href="/zip?path={{urlquery .CurrentPath}}">ZIP this folder</a>
         {{end}}
       </div>
-      {{if .Directory.Path}}
-      <a class="button subtle" href="/zip?path={{urlquery .Directory.Path}}">Download Folder as ZIP</a>
-      {{end}}
     </section>
 
     <section class="workspace">
-      <div class="panel stack">
-        <h2>Upload Files</h2>
-        <form id="upload-form" class="stack" action="/upload?path={{urlquery .Directory.Path}}" method="post" enctype="multipart/form-data">
+      <article class="panel stack">
+        <div class="card-head">
+          <div>
+            <p class="section-label">Uploads</p>
+            <h2>Drag files straight into the share</h2>
+          </div>
+        </div>
+        <form id="upload-form" class="stack" action="/upload?path={{urlquery .CurrentPath}}" method="post" enctype="multipart/form-data" data-pending-text="Uploading..." data-activity-label="Uploading files...">
           <label id="dropzone" class="dropzone" for="file-input">
             <input id="file-input" type="file" name="files" multiple>
             <span class="dropzone-title">Drop files here</span>
-            <span class="dropzone-subtitle">or tap to choose files from this device</span>
+            <span class="dropzone-subtitle">or tap to pick files from this device</span>
+            <span class="dropzone-note">Uploads stream directly to disk, so large files stay memory-friendly.</span>
           </label>
-          <button class="button" type="submit">Upload</button>
+          <div id="selected-files" class="selected-files" hidden></div>
+          <button class="button" type="submit">Upload files</button>
         </form>
-      </div>
+      </article>
 
-      <div class="panel stack">
-        <h2>Create Folder</h2>
-        <form class="stack" action="/folders" method="post">
-          <input type="hidden" name="current" value="{{.Directory.Path}}">
+      <article class="panel stack">
+        <div class="card-head">
+          <div>
+            <p class="section-label">Folders</p>
+            <h2>Keep shared files organized</h2>
+          </div>
+        </div>
+        <form class="stack" action="/folders" method="post" data-pending-text="Creating..." data-activity-label="Creating folder...">
+          <input type="hidden" name="current" value="{{.CurrentPath}}">
           <input class="text-input" type="text" name="name" placeholder="New folder name" required>
-          <button class="button" type="submit">Create Folder</button>
+          <button class="button" type="submit">Create folder</button>
         </form>
-      </div>
+      </article>
     </section>
 
-    <section class="panel listing">
+    <section id="browser" class="panel listing">
+      <div class="listing-head">
+        <div>
+          <p class="section-label">Browser</p>
+          <h2>Files and folders</h2>
+        </div>
+        <span class="listing-note">Type, size, modified time, and quick actions at a glance.</span>
+      </div>
+
+      {{if not .HasEntries}}
+      <div class="empty-state">
+        <div class="empty-badge">Empty</div>
+        <h3>No files here yet</h3>
+        <p>Drop files into the upload area above or create a folder to start building a shareable space.</p>
+      </div>
+      {{end}}
+
+      {{if .HasEntries}}
       <div class="row row-head">
-        <span>Name</span>
+        <span>Item</span>
+        <span>Type</span>
         <span>Size</span>
         <span>Modified</span>
         <span>Actions</span>
       </div>
-      {{if not .Directory.Entries}}
-      <div class="empty-state">This folder is empty.</div>
-      {{end}}
-      {{range .Directory.Entries}}
+      {{range .Entries}}
       <div class="row">
         <div class="name-cell">
-          {{if .IsDir}}
-          <a class="entry-link" href="/?path={{urlquery .RelativePath}}">{{.Name}}/</a>
-          {{else}}
-          <a class="entry-link" href="/download?path={{urlquery .RelativePath}}">{{.Name}}</a>
-          {{end}}
+          <span class="entry-badge {{.TypeClass}}"></span>
+          <div class="entry-copy">
+            {{if .IsDir}}
+            <a class="entry-link" href="/?path={{urlquery .RelativePath}}">{{.Name}}/</a>
+            {{else}}
+            <a class="entry-link" href="/download?path={{urlquery .RelativePath}}">{{.Name}}</a>
+            {{end}}
+            <div class="entry-subline">
+              <span class="type-chip">{{.TypeLabel}}</span>
+              <span class="mono mobile-meta">{{formatTime .ModifiedAt}}</span>
+            </div>
+          </div>
         </div>
-        <div class="mono">{{if .IsDir}}—{{else}}{{formatSize .Size}}{{end}}</div>
-        <div class="mono">{{formatTime .ModTime}}</div>
+        <div class="cell type-cell">{{.TypeLabel}}</div>
+        <div class="cell mono">{{.SizeLabel}}</div>
+        <div class="cell mono">{{formatTime .ModifiedAt}}</div>
         <div class="actions">
           {{if .IsDir}}
           <a class="button subtle" href="/?path={{urlquery .RelativePath}}">Open</a>
@@ -120,20 +233,32 @@
           {{else}}
           <a class="button subtle" href="/download?path={{urlquery .RelativePath}}">Download</a>
           {{end}}
-          <form action="/share" method="post">
+          <form action="/share" method="post" data-pending-text="Creating..." data-activity-label="Generating share link...">
             <input type="hidden" name="target" value="{{.RelativePath}}">
-            <input type="hidden" name="current" value="{{$.Directory.Path}}">
+            <input type="hidden" name="current" value="{{$.CurrentPath}}">
             <button class="button subtle" type="submit">Share</button>
           </form>
-          <form class="danger-form" action="/delete" method="post">
+          <form class="danger-form" action="/delete" method="post" data-confirm="Delete this item permanently?" data-pending-text="Deleting..." data-activity-label="Deleting item...">
             <input type="hidden" name="target" value="{{.RelativePath}}">
-            <input type="hidden" name="current" value="{{$.Directory.Path}}">
+            <input type="hidden" name="current" value="{{$.CurrentPath}}">
             <button class="button danger" type="submit">Delete</button>
           </form>
         </div>
       </div>
       {{end}}
+      {{end}}
     </section>
+
+    <footer class="footer">
+      <div>
+        <strong>{{.AppName}}</strong>
+        <p>{{.Tagline}}</p>
+      </div>
+      <div class="footer-meta">
+        <span>{{.BuildLabel}}</span>
+        <span>Designed for fast local sharing on macOS</span>
+      </div>
+    </footer>
   </main>
   <script src="/static/app.js"></script>
 </body>

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"share-qr/internal/domain"
+	"share-qr/internal/platform"
 	"share-qr/internal/usecase"
 	"share-qr/web"
 )
@@ -33,11 +34,11 @@ type Handler struct {
 	authEnabled  bool
 	username     string
 	localOnly    bool
-}
-
-type breadcrumb struct {
-	Name string
-	Path string
+	rootPath     string
+	appName      string
+	tagline      string
+	buildLabel   string
+	versionLabel string
 }
 
 type shareView struct {
@@ -47,33 +48,23 @@ type shareView struct {
 	IsDirectory bool
 }
 
-type browsePageData struct {
-	Directory   domain.Directory
-	Breadcrumbs []breadcrumb
-	AccessURLs  []string
-	PrimaryURL  string
-	AccessQR    template.URL
-	Share       *shareView
-	Message     string
-	Error       string
-	AuthEnabled bool
-	Username    string
-	LocalOnly   bool
-	ShareTTL    string
-}
-
-func NewHandler(service *usecase.Service, templates *Templates, qr QRCodeEncoder, accessURLs []string, primaryURL string, shareTTL time.Duration, authEnabled bool, username string, localOnly bool) *Handler {
+func NewHandler(service *usecase.Service, templates *Templates, qr QRCodeEncoder, accessURLs []string, primaryURL string, rootPath string, buildInfo platform.BuildInfo, shareTTL time.Duration, authEnabled bool, username string, localOnly bool) *Handler {
 	handler := &Handler{
-		service:     service,
-		templates:   templates,
-		qr:          qr,
-		static:      http.StripPrefix("/static/", http.FileServer(http.FS(web.StaticFS()))),
-		accessURLs:  accessURLs,
-		primaryURL:  primaryURL,
-		shareTTL:    shareTTL,
-		authEnabled: authEnabled,
-		username:    username,
-		localOnly:   localOnly,
+		service:      service,
+		templates:    templates,
+		qr:           qr,
+		static:       http.StripPrefix("/static/", http.FileServer(http.FS(web.StaticFS()))),
+		accessURLs:   accessURLs,
+		primaryURL:   primaryURL,
+		shareTTL:     shareTTL,
+		authEnabled:  authEnabled,
+		username:     username,
+		localOnly:    localOnly,
+		rootPath:     rootPath,
+		appName:      platform.AppName,
+		tagline:      platform.Tagline,
+		buildLabel:   buildInfo.FooterLabel(),
+		versionLabel: buildInfo.VersionLabel(),
 	}
 	if primaryURL != "" {
 		handler.accessQRData = handler.mustQR(primaryURL)
@@ -119,7 +110,7 @@ func (h *Handler) handleDownload(w http.ResponseWriter, r *http.Request) {
 
 	resource, err := h.service.Download(r.Context(), r.URL.Query().Get("path"))
 	if err != nil {
-		h.writeHTTPError(w, r, err)
+		h.writeHTTPError(w, r, err, true)
 		return
 	}
 	defer resource.Reader.Close()
@@ -136,11 +127,11 @@ func (h *Handler) handleZip(w http.ResponseWriter, r *http.Request) {
 
 	entry, err := h.service.GetEntry(r.Context(), r.URL.Query().Get("path"))
 	if err != nil {
-		h.writeHTTPError(w, r, err)
+		h.writeHTTPError(w, r, err, true)
 		return
 	}
 	if !entry.IsDir {
-		h.writeHTTPError(w, r, domain.ErrNotDirectory)
+		h.writeHTTPError(w, r, domain.ErrNotDirectory, true)
 		return
 	}
 
@@ -153,7 +144,7 @@ func (h *Handler) handleZip(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
 	if _, err := h.service.WriteZip(r.Context(), entry.RelativePath, w); err != nil {
-		h.writeHTTPError(w, r, err)
+		h.writeHTTPError(w, r, err, true)
 	}
 }
 
@@ -267,7 +258,7 @@ func (h *Handler) handleShared(w http.ResponseWriter, r *http.Request) {
 
 	_, entry, err := h.service.ResolveShare(r.Context(), token)
 	if err != nil {
-		h.writeHTTPError(w, r, err)
+		h.writeHTTPError(w, r, err, false)
 		return
 	}
 
@@ -279,14 +270,14 @@ func (h *Handler) handleShared(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/zip")
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename+".zip"))
 		if _, _, err := h.service.WriteSharedZip(r.Context(), token, w); err != nil {
-			h.writeHTTPError(w, r, err)
+			h.writeHTTPError(w, r, err, false)
 		}
 		return
 	}
 
 	_, resource, err := h.service.DownloadShared(r.Context(), token)
 	if err != nil {
-		h.writeHTTPError(w, r, err)
+		h.writeHTTPError(w, r, err, false)
 		return
 	}
 	defer resource.Reader.Close()
@@ -307,7 +298,7 @@ func (h *Handler) handleHealth(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) renderBrowse(w http.ResponseWriter, r *http.Request, currentPath string, status int, message string, pageError string, shareToken string) {
 	dir, err := h.service.Browse(r.Context(), currentPath)
 	if err != nil {
-		h.writeHTTPError(w, r, err)
+		h.writeHTTPError(w, r, err, false)
 		return
 	}
 
@@ -323,18 +314,29 @@ func (h *Handler) renderBrowse(w http.ResponseWriter, r *http.Request, currentPa
 	w.WriteHeader(status)
 
 	data := browsePageData{
-		Directory:   dir,
-		Breadcrumbs: buildBreadcrumbs(dir.Path),
-		AccessURLs:  h.accessURLs,
-		PrimaryURL:  h.primaryURL,
-		AccessQR:    h.accessQRData,
-		Share:       share,
-		Message:     message,
-		Error:       pageError,
-		AuthEnabled: h.authEnabled,
-		Username:    h.username,
-		LocalOnly:   h.localOnly,
-		ShareTTL:    h.shareTTL.String(),
+		AppName:          h.appName,
+		Tagline:          h.tagline,
+		PageTitle:        pageTitle(dir.Path, h.appName),
+		RootPath:         h.rootPath,
+		CurrentPath:      dir.Path,
+		CurrentPathLabel: displayPath(dir.Path),
+		Breadcrumbs:      buildBreadcrumbs(dir.Path),
+		Entries:          buildEntryViews(dir.Entries),
+		Stats:            buildDirectoryStats(dir.Entries),
+		AccessURLs:       buildAccessURLViews(h.accessURLs, h.primaryURL),
+		PrimaryURL:       h.primaryURL,
+		AccessQR:         h.accessQRData,
+		Share:            share,
+		Message:          message,
+		Error:            pageError,
+		AuthEnabled:      h.authEnabled,
+		Username:         h.username,
+		LocalOnly:        h.localOnly,
+		ShareTTL:         h.shareTTL.String(),
+		BuildLabel:       h.buildLabel,
+		VersionLabel:     h.versionLabel,
+		HasEntries:       len(dir.Entries) > 0,
+		ShowZip:          dir.Path != "",
 	}
 	if err := h.templates.Render(w, "browse.html", data); err != nil {
 		http.Error(w, "template render error", http.StatusInternalServerError)
@@ -368,26 +370,28 @@ func (h *Handler) mustQR(content string) template.URL {
 	return template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(png))
 }
 
-func (h *Handler) writeHTTPError(w http.ResponseWriter, r *http.Request, err error) {
-	http.Error(w, userMessage(err), statusForError(err))
-}
-
-func buildBreadcrumbs(currentPath string) []breadcrumb {
-	crumbs := []breadcrumb{{Name: "Home", Path: ""}}
-	if currentPath == "" {
-		return crumbs
+func (h *Handler) writeHTTPError(w http.ResponseWriter, r *http.Request, err error, plain bool) {
+	status := statusForError(err)
+	if plain {
+		http.Error(w, userMessage(err), status)
+		return
 	}
 
-	parts := strings.Split(currentPath, "/")
-	var accumulated []string
-	for _, part := range parts {
-		accumulated = append(accumulated, part)
-		crumbs = append(crumbs, breadcrumb{
-			Name: part,
-			Path: strings.Join(accumulated, "/"),
-		})
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	data := errorPageData{
+		AppName:      h.appName,
+		Tagline:      h.tagline,
+		PageTitle:    h.appName,
+		PrimaryURL:   h.primaryURL,
+		Message:      userMessage(err),
+		StatusCode:   status,
+		VersionLabel: h.versionLabel,
+		BuildLabel:   h.buildLabel,
 	}
-	return crumbs
+	if renderErr := h.templates.Render(w, "error.html", data); renderErr != nil {
+		http.Error(w, userMessage(err), status)
+	}
 }
 
 func browseURL(currentPath string, message string, shareToken string) string {
@@ -415,7 +419,7 @@ func messageText(code string) string {
 	case "folder-created":
 		return "Folder created."
 	case "deleted":
-		return "Entry deleted."
+		return "Item deleted."
 	case "share-created":
 		return "Share link generated."
 	default:
